@@ -1,0 +1,70 @@
+name: 'Automated Infrastructure Lifecycle'
+
+on:
+  push:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: '1. Spin Up Infrastructure'
+    runs-on: ubuntu-latest
+    outputs:
+      container_url: ${{ steps.apply.outputs.container_url }}
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: Azure Login
+      uses: azure/login@v1
+      with:
+        creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v2
+
+    - name: Terraform Init
+      run: terraform init
+
+    - name: Terraform Apply
+      id: apply
+      run: terraform apply -auto-approve
+
+  verify:
+    name: '2. Manual Verification Gate'
+    needs: deploy
+    runs-on: ubuntu-latest
+    environment: production # This triggers the manual approval pause
+    steps:
+    - name: Verification Reminder
+      run: |
+        echo "Infrastructure is LIVE."
+        echo "Go to the Azure Portal or check the deploy job logs for the URL to test."
+        echo "Approve this step when you are ready to destroy it."
+
+  destroy:
+    name: '3. Automated Cleanup'
+    needs: verify
+    runs-on: ubuntu-latest
+    if: always() # Ensures cleanup runs even if verification is canceled
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v3
+
+    - name: Azure Login
+      uses: azure/login@v1
+      with:
+        creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+    - name: Setup Terraform
+      uses: hashicorp/setup-terraform@v2
+
+    - name: Terraform Init
+      run: terraform init
+
+    - name: Terraform Destroy
+      run: terraform destroy -auto-approve
